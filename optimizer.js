@@ -474,8 +474,16 @@
       this.lastViewportKey = '';
       this.lastViewportChangeTs = 0;
       this.settleTimer = null;
+      this.releaseTimer = null;
       this.forceFullRender = false;
       this.disposables = [];
+
+      this._onVisibilityChange = () => {
+        if (document.visibilityState === 'hidden') {
+          this.releaseSnapshots();
+        }
+      };
+      document.addEventListener('visibilitychange', this._onVisibilityChange);
     }
 
     attach(edgeless) {
@@ -676,19 +684,56 @@
         return { canvas: this.mainSnapCanvas, ctx: this.mainSnapCtx };
       }
       while (this.stackSnapCanvases.length <= slotIndex) {
+        this.stackSnapCanvases.push(null);
+      }
+      let entry = this.stackSnapCanvases[slotIndex];
+      if (!entry) {
         const c = document.createElement('canvas');
-        this.stackSnapCanvases.push({
+        c.width = 1;
+        c.height = 1;
+        entry = {
           canvas: c,
           ctx: c.getContext('2d', { alpha: true }),
           hasContent: false,
-        });
+        };
+        this.stackSnapCanvases[slotIndex] = entry;
       }
-      const entry = this.stackSnapCanvases[slotIndex];
       if (entry.canvas.width !== w || entry.canvas.height !== h) {
         entry.canvas.width = w;
         entry.canvas.height = h;
       }
       return entry;
+    }
+
+    _shrinkCanvas(canvas) {
+      if (!canvas) return;
+      if (canvas.width !== 1 || canvas.height !== 1) {
+        canvas.width = 1;
+        canvas.height = 1;
+      }
+    }
+
+    releaseSnapshots() {
+      clearTimeout(this.releaseTimer);
+      this.releaseTimer = null;
+      this._shrinkCanvas(this.mainSnapCanvas);
+      for (let i = 0; i < this.stackSnapCanvases.length; i++) {
+        const entry = this.stackSnapCanvases[i];
+        if (entry) {
+          this._shrinkCanvas(entry.canvas);
+          entry.hasContent = false;
+        }
+      }
+      this.snapMeta = null;
+      this.snapshotDirty = true;
+    }
+
+    _scheduleSnapshotRelease() {
+      clearTimeout(this.releaseTimer);
+      this.releaseTimer = setTimeout(() => {
+        this.releaseTimer = null;
+        this.releaseSnapshots();
+      }, 3500);
     }
 
     _captureSnapshot(renderer, bound) {
@@ -703,14 +748,26 @@
       const stacking = renderer._stackingCanvas || [];
       for (let i = 0; i < stacking.length; i++) {
         const sc = stacking[i];
-        const entry = this._ensureSnapCanvas(i, sc.width, sc.height);
+        // Skip hidden/empty stacking canvases completely (and free any old buffer)
         if (sc.style.display === 'none' || sc.width === 0 || sc.height === 0) {
-          entry.hasContent = false;
-        } else {
-          entry.ctx.setTransform(1, 0, 0, 1, 0, 0);
-          entry.ctx.clearRect(0, 0, sc.width, sc.height);
-          entry.ctx.drawImage(sc, 0, 0);
-          entry.hasContent = true;
+          const existing = this.stackSnapCanvases[i];
+          if (existing) {
+            this._shrinkCanvas(existing.canvas);
+            existing.hasContent = false;
+          }
+          continue;
+        }
+        const entry = this._ensureSnapCanvas(i, sc.width, sc.height);
+        entry.ctx.setTransform(1, 0, 0, 1, 0, 0);
+        entry.ctx.clearRect(0, 0, sc.width, sc.height);
+        entry.ctx.drawImage(sc, 0, 0);
+        entry.hasContent = true;
+      }
+
+      // Free any excess snapshot canvases if stacking layer count shrank
+      for (let i = stacking.length; i < this.stackSnapCanvases.length; i++) {
+        if (this.stackSnapCanvases[i]) {
+          this._shrinkCanvas(this.stackSnapCanvases[i].canvas);
         }
       }
       this.stackSnapCanvases.length = stacking.length;
@@ -724,6 +781,7 @@
         dpr: renderer.dpr,
       };
       this.snapshotDirty = false;
+      this._scheduleSnapshotRelease();
     }
 
     _blitSnapshot(renderer, bound) {
@@ -837,6 +895,7 @@
       ) {
         if (this._blitSnapshot(renderer, bound)) {
           this._scheduleSettleRender(renderer);
+          this._scheduleSnapshotRelease();
           const dt = performance.now() - t0;
           this._recordRenderTime(dt, false);
           this.lastStats.usingSnapshot = true;
@@ -1204,6 +1263,7 @@
     detach() {
       clearTimeout(this.settleTimer);
       this.settleTimer = null;
+      this.releaseSnapshots();
 
       for (const fn of this.disposables) {
         try {
@@ -1382,6 +1442,7 @@
           this.onStateChange();
           if (tool?.type !== 'brush' && tool?.type !== 'highlighter') {
             this.flushQueue(true);
+            this._shrinkOverlayWhenIdle();
           }
         });
         if (toolSub?.dispose) this.disposables.push(() => toolSub.dispose());
@@ -1447,8 +1508,22 @@
       return SETTINGS.enabled && SETTINGS.smoothDrawEnabled;
     }
 
+    _shrinkOverlayWhenIdle() {
+      if (!this.overlayCanvas) return;
+      if (this.activeStroke || this.pendingStrokes.length > 0) return;
+      if (this.overlayCanvas.width !== 1 || this.overlayCanvas.height !== 1) {
+        this.overlayCanvas.width = 1;
+        this.overlayCanvas.height = 1;
+      }
+    }
+
     _syncOverlaySize() {
       if (!this.overlayCanvas || !this.surfaceCanvas) return;
+      // Don't allocate full-screen overlay memory when draw tools aren't active and queue is empty
+      if (!this.activeStroke && this.pendingStrokes.length === 0 && !this.getActiveDrawTool()) {
+        this._shrinkOverlayWhenIdle();
+        return;
+      }
       const rect = this.surfaceCanvas.getBoundingClientRect();
       const dpr = window.devicePixelRatio || 1;
       const w = Math.max(1, Math.ceil(rect.width * dpr));
@@ -1807,7 +1882,10 @@
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-      if (!this.activeStroke && this.pendingStrokes.length === 0) return;
+      if (!this.activeStroke && this.pendingStrokes.length === 0) {
+        if (!this.getActiveDrawTool()) this._shrinkOverlayWhenIdle();
+        return;
+      }
 
       const viewport = this.edgeless.service.viewport;
       const dpr = window.devicePixelRatio || 1;

@@ -44,6 +44,16 @@
   const mDpr = document.getElementById('mDpr');
   const flushBtn = document.getElementById('flushBtn');
 
+  const updateBanner = document.getElementById('updateBanner');
+  const updateText = document.getElementById('updateText');
+  const updateLink = document.getElementById('updateLink');
+  const dismissUpdateBtn = document.getElementById('dismissUpdateBtn');
+  const versionLabel = document.getElementById('versionLabel');
+  const checkUpdateBtn = document.getElementById('checkUpdateBtn');
+
+  const manifestVersion = chrome.runtime.getManifest?.().version || '1.2.3';
+  if (versionLabel) versionLabel.textContent = `v${manifestVersion}`;
+
   let currentSettings = { ...DEFAULT_SETTINGS };
 
   function renderSettings() {
@@ -205,10 +215,68 @@
     });
   });
 
+  function renderUpdateInfo(info, manualFeedback = false) {
+    if (!info || !updateBanner) return;
+    const shouldShow =
+      info.hasUpdate && (manualFeedback || info.latestVersion !== info.dismissedVersion);
+
+    if (shouldShow) {
+      updateText.textContent = `v${info.latestVersion} available`;
+      updateLink.href = info.repoUrl || 'https://github.com/Ilysha44/vk-board-optimizer';
+      updateBanner.style.display = 'flex';
+    } else {
+      updateBanner.style.display = 'none';
+    }
+
+    if (manualFeedback && checkUpdateBtn) {
+      if (info.error) {
+        checkUpdateBtn.textContent = 'Check failed';
+      } else if (info.hasUpdate) {
+        checkUpdateBtn.textContent = `v${info.latestVersion} found!`;
+      } else {
+        checkUpdateBtn.textContent = 'Up to date ✓';
+      }
+      setTimeout(() => {
+        checkUpdateBtn.textContent = 'Check for updates';
+      }, 2500);
+    }
+  }
+
+  function requestUpdateCheck(force = false) {
+    if (force && checkUpdateBtn) checkUpdateBtn.textContent = 'Checking…';
+    chrome.runtime.sendMessage(
+      { source: 'bm-optimizer-popup', type: 'CHECK_UPDATE', force },
+      (res) => {
+        if (chrome.runtime.lastError || !res?.ok) {
+          if (force && checkUpdateBtn) checkUpdateBtn.textContent = 'Check failed';
+          return;
+        }
+        renderUpdateInfo(res.info, force);
+      }
+    );
+  }
+
+  if (dismissUpdateBtn) {
+    dismissUpdateBtn.addEventListener('click', () => {
+      chrome.runtime.sendMessage(
+        { source: 'bm-optimizer-popup', type: 'DISMISS_UPDATE' },
+        (res) => {
+          if (res?.ok) renderUpdateInfo(res.info, false);
+          else updateBanner.style.display = 'none';
+        }
+      );
+    });
+  }
+
+  if (checkUpdateBtn) {
+    checkUpdateBtn.addEventListener('click', () => requestUpdateCheck(true));
+  }
+
   chrome.storage.local.get(DEFAULT_SETTINGS, (items) => {
     currentSettings = { ...DEFAULT_SETTINGS, ...items };
     renderSettings();
     refreshStatus();
+    requestUpdateCheck(false);
     setInterval(refreshStatus, 1200);
   });
 })();

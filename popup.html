@@ -22,6 +22,19 @@
       </label>
     </header>
 
+    <section class="update-banner" id="updateBanner" style="display:none;">
+      <div class="update-info">
+        <span class="update-badge">NEW</span>
+        <span id="updateText">Update available</span>
+      </div>
+      <div class="update-actions">
+        <a id="updateLink" class="update-btn" href="https://github.com/Ilysha44/vk-board-optimizer" target="_blank" rel="noopener">
+          Update
+        </a>
+        <button type="button" id="dismissUpdateBtn" class="update-dismiss" title="Dismiss">×</button>
+      </div>
+    </section>
+
     <section class="status-card" id="statusCard">
       <div class="status-row">
         <span class="status-indicator" id="statusDot"></span>
@@ -139,6 +152,10 @@
       <button type="button" id="flushBtn" class="btn-secondary">
         Sync Queued Strokes Now
       </button>
+      <div class="version-bar">
+        <span id="versionLabel">v1.2.3</span>
+        <button type="button" id="checkUpdateBtn" class="link-btn">Check for updates</button>
+      </div>
     </footer>
   </div>
   <script src="popup.js"></script>

@@ -56,10 +56,10 @@
   - `1.6 – 7.5 px` tiny strokes → batched fast viewport-space rects (single `ctx.save/restore` per batch)
   - `7.5 – 16 px` medium-small strokes → lightweight 6-point polylines (bypasses `Path2D` tessellation)
   - `≥ 16 px` normal reading/writing zoom → **100% pixel-identical native rendering**
-- **60 FPS Pan & Zoom Snapshot Cache** — captures the rendered board into offscreen GPU canvases on heavy boards and blits transformed frames (`drawImage`, ~0.3 ms) during active pan/zoom bursts, then automatically renders a crisp full-resolution frame 115 ms after settling.
-- **DPR Resolution Cap (`Auto` / `1.5×` / `1×`)** — cuts GPU fill-rate by up to 4× on 4K / Retina / 150–200% scaled displays without affecting coordinates or hit-testing.
+- **60 FPS Pan & Zoom Snapshot Cache** — captures only visible board layers into offscreen GPU canvases on heavy boards and blits transformed frames (`drawImage`, ~0.3 ms) during active pan/zoom bursts, renders a crisp full-resolution frame 115 ms after settling, and automatically frees all snapshot buffers after 3.5 s of idle (zero idle RAM overhead).
+- **DPR Resolution Cap (`Auto` / `1.5×` / `1×`)** — cuts GPU fill-rate and VRAM usage by up to 4× on 4K / Retina / 150–200% scaled displays without affecting coordinates or hit-testing.
 - **Lightweight UI Mode** — optionally strips expensive CSS shadows, `backdrop-filter`, and transitions on overloaded boards.
-- **Live Telemetry HUD & Popup** — real-time FPS, board frame render time (`ms`), object count, effective DPR, LOD/culled counts, and active stacking layers.
+- **Live Telemetry HUD & Update Notifier** — real-time FPS, board frame render time (`ms`), object count, effective DPR, LOD/culled counts, active stacking layers, and non-intrusive GitHub update notifications (`NEW` toolbar badge + popup banner).
 
 ---
 
@@ -134,7 +134,8 @@ Click the **Board Optimizer** icon in the browser toolbar to configure modules l
 
 ```text
 .
-├── manifest.json   # Chrome Manifest V3 config (MAIN world injection + isolated bridge)
+├── manifest.json   # Chrome Manifest V3 config (MAIN world injection + isolated bridge + update worker)
+├── background.js   # MV3 service worker checking GitHub manifest.json for updates (every 6h)
 ├── optimizer.js    # Core engine: RenderOptimizer, SmoothDrawEngine, DomEffectsOptimizer, HUD
 ├── bridge.js       # Isolated-world bridge syncing chrome.storage settings & live status
 ├── popup.html      # Compact dark-mode settings & telemetry UI
@@ -150,8 +151,9 @@ Click the **Board Optimizer** icon in the browser toolbar to configure modules l
 
 ## 🔒 Privacy & Security
 
-- **100% local & client-side** — zero external network requests, zero analytics, zero tracking.
-- Uses only `storage` (to save your preferences locally) and `activeTab` (to show live FPS/status in the popup).
+- **100% client-side** — zero analytics, zero tracking, zero user data sent anywhere.
+- The only external request is a read-only check every 6 hours to `raw.githubusercontent.com/Ilysha44/vk-board-optimizer/main/manifest.json` to notify you when a newer version is available on GitHub.
+- Uses only `storage` (local settings & update cache), `activeTab` (live FPS/status in popup), and `alarms` (periodic update check).
 - Runs via Manifest V3 `"world": "MAIN"` content script strictly scoped to VK / Mail.ru Board domains.
 
 ---

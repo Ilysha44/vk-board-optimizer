@@ -1,12 +1,19 @@
 {
   "manifest_version": 3,
   "name": "VK / Mail.ru Board Optimizer",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "description": "High-performance optimizer for board.mail.ru (VK Board): 120-240Hz artifact-free local drawing with batched sync, Turbo Render, Smart LOD, and 60 FPS pan/zoom cache for 25,000+ object boards.",
   "permissions": [
     "storage",
-    "activeTab"
+    "activeTab",
+    "alarms"
   ],
+  "host_permissions": [
+    "https://raw.githubusercontent.com/Ilysha44/vk-board-optimizer/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
