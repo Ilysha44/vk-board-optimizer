@@ -1335,11 +1335,8 @@
       this.detach();
       this.edgeless = edgeless;
       this.surfaceCanvas = edgeless.surface.renderer.canvas;
-
-      const container = this.surfaceCanvas.parentElement;
-      if (!container) {
+      if (!this.surfaceCanvas) {
         this.edgeless = null;
-        this.surfaceCanvas = null;
         return;
       }
 
@@ -1363,7 +1360,10 @@
         this._syncOverlaySize();
         this._requestRender();
       });
-      this.resizeObserver.observe(container);
+      if (this.surfaceCanvas.parentElement) {
+        this.resizeObserver.observe(this.surfaceCanvas.parentElement);
+      }
+      this.resizeObserver.observe(this.surfaceCanvas);
       this.resizeObserver.observe(document.documentElement);
 
       try {
@@ -1891,9 +1891,15 @@
     _watchForEdgeless() {
       const check = () => {
         const el = document.querySelector('affine-edgeless-root');
+        const canvas = el?.surface?.renderer?.canvas;
         if (el && el !== this.edgeless) {
-          if (el.service?.viewport && el.surface?.renderer?.canvas) {
+          if (el.service?.viewport && canvas && canvas.isConnected) {
             this._attach(el);
+          }
+        } else if (el && el === this.edgeless) {
+          if (!this.smoothDraw.edgeless && canvas && canvas.isConnected) {
+            this.smoothDraw.attach(el);
+            this._syncUI();
           }
         } else if (!el && this.edgeless) {
           this._detach();
@@ -1904,7 +1910,7 @@
 
       const observer = new MutationObserver(check);
       observer.observe(document.documentElement, { childList: true, subtree: true });
-      setInterval(check, 1200);
+      setInterval(check, 600);
       check();
     }
 
