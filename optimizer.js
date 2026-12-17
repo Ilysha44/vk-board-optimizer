@@ -275,9 +275,9 @@
   // =========================================================================
 
   const UI_TAG_RE =
-    /(TOOLBAR|MENU|POPUP|POPOVER|DIALOG|MODAL|PANEL|WIDGET|TOOLTIP|PICKER|PALETTE|BUTTON|HEADER|FOOTER|SIDEBAR|COMMENT|PRESENT|TOAST|SELECT|INPUT|SLIDER|DROPDOWN)/i;
+    /(TOOLBAR|MENU|POPUP|POPOVER|DIALOG|MODAL|TOOLTIP|PICKER|PALETTE|BUTTON|HEADER|FOOTER|SIDEBAR|TOAST|SELECT|INPUT|SLIDER|DROPDOWN)/i;
   const UI_CLASS_RE =
-    /(vkui|toolbar|menu|popover|popper|modal|dialog|widget|header|footer|panel|sidebar|tooltip|palette|picker|toast|dropdown|overlay-ui)/i;
+    /(toolbar|popover|popper|modal|dialog|header|footer|sidebar|tooltip|palette|picker|toast|dropdown|overlay-ui)/i;
   const BLOCKED_TAGS = new Set([
     'BUTTON',
     'INPUT',
@@ -303,19 +303,46 @@
     'combobox',
   ]);
 
-  function isBoardDrawingTarget(event, edgeless) {
+  function isBoardDrawingTarget(event, edgeless, surfaceCanvas) {
     const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
     if (!path.length) return false;
 
-    const host = edgeless.host || edgeless;
-    if (!path.includes(host) && !path.includes(edgeless)) return false;
+    // Must be inside the visible board canvas rectangle
+    if (surfaceCanvas) {
+      const rect = surfaceCanvas.getBoundingClientRect();
+      if (
+        event.clientX < rect.left ||
+        event.clientX > rect.right ||
+        event.clientY < rect.top ||
+        event.clientY > rect.bottom
+      ) {
+        return false;
+      }
+    }
 
+    const host = edgeless.host || edgeless;
+    const viewportEl = edgeless.viewportElement || null;
+    if (
+      !path.includes(host) &&
+      !path.includes(edgeless) &&
+      !(viewportEl && path.includes(viewportEl))
+    ) {
+      return false;
+    }
+
+    // Walk up from clicked node until the board viewport/host; reject only real UI controls
+    let insidePortal = false;
     for (const node of path) {
-      if (node === edgeless || node === host) break;
+      if (node === edgeless || node === host || node === viewportEl) break;
       if (!(node instanceof Element)) continue;
 
       const tag = node.tagName || '';
-      if (tag === 'EDGELESS-BLOCK-PORTAL-CONTAINER' || tag === 'AFFINE-SURFACE') {
+      if (
+        tag === 'EDGELESS-BLOCK-PORTAL-CONTAINER' ||
+        tag === 'AFFINE-SURFACE' ||
+        tag === 'AFFINE-EDGELESS-ROOT'
+      ) {
+        insidePortal = true;
         continue;
       }
       if (BLOCKED_TAGS.has(tag)) return false;
@@ -328,14 +355,18 @@
       if (node.getAttribute('data-test-id') === 'draw-tools') return false;
       if (node.classList && node.classList.contains('bm-optimizer-hud')) return false;
 
-      const cls = typeof node.className === 'string' ? node.className : '';
-      if (
-        cls &&
-        !cls.includes('affine-edgeless') &&
-        !cls.includes('edgeless-background') &&
-        UI_CLASS_RE.test(cls)
-      ) {
-        return false;
+      // Ignore class heuristics for elements that are actual board blocks inside the portal
+      if (!insidePortal) {
+        const cls = typeof node.className === 'string' ? node.className : '';
+        if (
+          cls &&
+          !cls.includes('affine-edgeless') &&
+          !cls.includes('edgeless-background') &&
+          !cls.includes('affine-block') &&
+          UI_CLASS_RE.test(cls)
+        ) {
+          return false;
+        }
       }
     }
 
@@ -565,7 +596,13 @@
           opt.lastStats.usingSnapshot = false;
           return;
         }
-        opt._optimizedRender(this, t0);
+        try {
+          opt._optimizedRender(this, t0);
+        } catch (err) {
+          console.error('[BM Board Optimizer] Render fallback triggered:', err);
+          opt._restoreAllStackingCanvases(this);
+          opt.origRender.call(this);
+        }
       };
 
       this.applySettings();
@@ -1222,13 +1259,6 @@
           const style = document.createElement('style');
           style.id = 'bm-optimizer-lite-css';
           style.textContent = `
-            .affine-edgeless-viewport,
-            edgeless-block-portal-container {
-              contain: layout style;
-            }
-            .affine-edgeless-surface-block-container canvas {
-              will-change: transform;
-            }
             edgeless-block-portal-container *,
             affine-edgeless-root * {
               backdrop-filter: none !important;
@@ -1262,8 +1292,9 @@
   // =========================================================================
 
   class SmoothDrawEngine {
-    constructor(onStateChange) {
+    constructor(onStateChange, onCommit) {
       this.onStateChange = onStateChange;
+      this.onCommit = onCommit || null;
       this.edgeless = null;
       this.surfaceCanvas = null;
       this.overlayCanvas = null;
@@ -1315,14 +1346,15 @@
       const overlay = document.createElement('canvas');
       overlay.className = 'bm-smooth-draw-overlay';
       Object.assign(overlay.style, {
-        position: 'absolute',
-        inset: '0',
-        width: '100%',
-        height: '100%',
+        position: 'fixed',
+        left: '0px',
+        top: '0px',
+        width: '0px',
+        height: '0px',
         pointerEvents: 'none',
-        zIndex: '2',
+        zIndex: '2147482000',
       });
-      container.appendChild(overlay);
+      document.body.appendChild(overlay);
       this.overlayCanvas = overlay;
       this.overlayCtx = overlay.getContext('2d', { alpha: true });
 
@@ -1332,6 +1364,7 @@
         this._requestRender();
       });
       this.resizeObserver.observe(container);
+      this.resizeObserver.observe(document.documentElement);
 
       try {
         const vpSub = edgeless.service.viewport.viewportUpdated?.on?.(() => {
@@ -1401,7 +1434,10 @@
 
     getActiveDrawTool() {
       if (!this.edgeless) return null;
-      const t = this.edgeless.edgelessTool?.type || null;
+      const t =
+        this.edgeless.tools?.edgelessTool?.type ||
+        this.edgeless.edgelessTool?.type ||
+        null;
       if (t === 'brush') return 'brush';
       if (t === 'highlighter' && SETTINGS.enableHighlighter) return 'highlighter';
       return null;
@@ -1417,6 +1453,10 @@
       const dpr = window.devicePixelRatio || 1;
       const w = Math.max(1, Math.ceil(rect.width * dpr));
       const h = Math.max(1, Math.ceil(rect.height * dpr));
+      this.overlayCanvas.style.left = `${rect.left}px`;
+      this.overlayCanvas.style.top = `${rect.top}px`;
+      this.overlayCanvas.style.width = `${rect.width}px`;
+      this.overlayCanvas.style.height = `${rect.height}px`;
       if (this.overlayCanvas.width !== w || this.overlayCanvas.height !== h) {
         this.overlayCanvas.width = w;
         this.overlayCanvas.height = h;
@@ -1440,7 +1480,7 @@
 
       const toolType = this.getActiveDrawTool();
       if (!toolType) return;
-      if (!isBoardDrawingTarget(e, this.edgeless)) return;
+      if (!isBoardDrawingTarget(e, this.edgeless, this.surfaceCanvas)) return;
 
       e.stopImmediatePropagation();
       e.preventDefault();
@@ -1687,6 +1727,7 @@
         }
         service.addElement(stroke.toolType, payload);
         doc?.captureSync?.();
+        if (this.onCommit) this.onCommit();
         this.edgeless.surface?.refresh?.();
       } catch (err) {
         console.warn('[BM Board Optimizer] Failed to commit stroke:', err);
@@ -1804,7 +1845,13 @@
 
       this.renderOptimizer = new RenderOptimizer();
       this.domOptimizer = new DomEffectsOptimizer();
-      this.smoothDraw = new SmoothDrawEngine(() => this._syncUI());
+      this.smoothDraw = new SmoothDrawEngine(
+        () => this._syncUI(),
+        () => {
+          this.renderOptimizer.invalidateSnapshot();
+          this.renderOptimizer.forceFullRender = true;
+        }
+      );
 
       this.fps = 0;
       this._fpsFrames = 0;
@@ -2022,5 +2069,5 @@
     }
   }
 
-  new BoardOptimizerApp();
+  window.__BM_OPTIMIZER__ = new BoardOptimizerApp();
 })();
