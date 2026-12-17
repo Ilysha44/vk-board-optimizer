@@ -14,6 +14,18 @@
 
 ---
 
+## 🖼️ Before vs. After
+
+<div align="center">
+
+![Before vs. After — Fast Handwriting & Curves on board.mail.ru](assets/before-after-drawing.jpg)
+
+*Left: stock `board.mail.ru` during fast handwriting (dropped samples, jagged zigzags, broken loops). Right: with **Board Optimizer** (120–240 Hz coalesced input + local HiDPI overlay + smooth anti-artifact pipeline).*
+
+</div>
+
+---
+
 ## ✨ Why This Exists
 
 `board.mail.ru` (built on **BlockSuite / AFFiNE + Yjs**) struggles heavily on large collaborative or tutoring boards and during rapid pen/stylus handwriting. Profiling its live rendering and input pipeline revealed **five core bottlenecks**:
@@ -129,6 +141,7 @@ Click the **Board Optimizer** icon in the browser toolbar to configure modules l
 ├── popup.css       # Popup styles
 ├── popup.js        # Popup controller & real-time tab metrics polling
 ├── icons/          # Extension icons (16, 48, 128 px)
+├── assets/         # README showcase screenshots
 ├── README.md       # Documentation
 └── LICENSE         # MIT License
 ```
