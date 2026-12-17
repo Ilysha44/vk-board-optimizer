@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Board Optimizer</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div class="title-wrap">
+        <div class="logo-dot"></div>
+        <div>
+          <h1>Board Optimizer</h1>
+          <p class="subtitle">Performance &amp; smooth drawing for board.mail.ru</p>
+        </div>
+      </div>
+      <label class="switch" title="Enable / disable optimizer">
+        <input type="checkbox" id="enabled" />
+        <span class="slider"></span>
+      </label>
+    </header>
+
+    <section class="status-card" id="statusCard">
+      <div class="status-row">
+        <span class="status-indicator" id="statusDot"></span>
+        <span id="statusText">Checking active tab…</span>
+      </div>
+      <div class="metrics-grid" id="metricsGrid" style="display:none;">
+        <div class="metric">
+          <span class="metric-label">FPS</span>
+          <strong id="mFps">—</strong>
+        </div>
+        <div class="metric">
+          <span class="metric-label">Frame</span>
+          <strong id="mRender">—</strong>
+        </div>
+        <div class="metric">
+          <span class="metric-label">Objects</span>
+          <strong id="mElements">—</strong>
+        </div>
+        <div class="metric">
+          <span class="metric-label">DPR</span>
+          <strong id="mDpr">—</strong>
+        </div>
+      </div>
+      <div class="status-meta" id="statusMeta"></div>
+    </section>
+
+    <div class="controls" id="controlsSection">
+      <!-- Module 1: Heavy Board Render Optimization -->
+      <section class="panel">
+        <div class="panel-header">
+          <span class="panel-title">Heavy Board Optimization (FPS)</span>
+        </div>
+
+        <div class="panel-body">
+          <label class="toggle-row" title="Fast AABB culling, removes per-element telemetry overhead, and hides empty off-screen stacking canvases">
+            <span>Turbo Render &amp; Empty Layer Culling</span>
+            <input type="checkbox" id="turboRender" class="checkbox" />
+          </label>
+
+          <label class="toggle-row" title="Skips invisible sub-pixel strokes and simplifies tiny zoomed-out paths while preserving 100% native quality up close">
+            <span>Smart Zoom LOD for Brush Strokes</span>
+            <input type="checkbox" id="smartLod" class="checkbox" />
+          </label>
+
+          <label class="toggle-row" title="Blits a GPU snapshot during pan/zoom bursts for smooth 60+ FPS, then renders a crisp full frame upon settle">
+            <span>60 FPS Pan &amp; Zoom Snapshot Cache</span>
+            <input type="checkbox" id="panZoomCache" class="checkbox" />
+          </label>
+
+          <div class="control-group">
+            <div class="control-label">
+              <span>Render Resolution (DPR Cap)</span>
+            </div>
+            <div class="segmented segmented-3" id="dprGroup">
+              <button type="button" data-value="auto" class="active">Auto</button>
+              <button type="button" data-value="1.5">1.5×</button>
+              <button type="button" data-value="1">1× (Fast)</button>
+            </div>
+          </div>
+
+          <label class="toggle-row">
+            <span>Reduce UI Effects (Shadows / Animations)</span>
+            <input type="checkbox" id="reduceVisualEffects" class="checkbox" />
+          </label>
+        </div>
+      </section>
+
+      <!-- Module 2: Smooth Draw -->
+      <section class="panel">
+        <div class="panel-header">
+          <span class="panel-title">Smooth Local Drawing</span>
+          <input type="checkbox" id="smoothDrawEnabled" class="checkbox" />
+        </div>
+
+        <div class="panel-body" id="smoothDrawBody">
+          <div class="control-group">
+            <div class="control-label">
+              <span>Server Sync Delay</span>
+              <strong id="delayValue">450 ms</strong>
+            </div>
+            <input type="range" id="sendDelayMs" min="0" max="1500" step="50" value="450" />
+          </div>
+
+          <div class="control-group">
+            <div class="control-label">
+              <span>Smoothing &amp; Anti-Artifact Guard</span>
+            </div>
+            <div class="segmented" id="smoothingGroup">
+              <button type="button" data-value="off">Off</button>
+              <button type="button" data-value="light">Light</button>
+              <button type="button" data-value="medium" class="active">Medium</button>
+              <button type="button" data-value="strong">Strong</button>
+            </div>
+          </div>
+
+          <div class="inline-toggles">
+            <label class="toggle-row">
+              <span>Highlighter</span>
+              <input type="checkbox" id="enableHighlighter" class="checkbox" />
+            </label>
+            <label class="toggle-row">
+              <span>HUD Pill</span>
+              <input type="checkbox" id="showHudPill" class="checkbox" />
+            </label>
+            <label class="toggle-row">
+              <span>FPS in HUD</span>
+              <input type="checkbox" id="showFpsInHud" class="checkbox" />
+            </label>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <footer class="footer">
+      <button type="button" id="flushBtn" class="btn-secondary">
+        Sync Queued Strokes Now
+      </button>
+    </footer>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>
